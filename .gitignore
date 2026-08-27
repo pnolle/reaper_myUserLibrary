@@ -8,7 +8,6 @@
 !Effects/
 !Data/
 !Scripts/
-!README.md
 !_backupAndInstall/
 
 # Include specific files
@@ -17,6 +16,8 @@
 !reapack.ini
 !S&M.ini
 !sws-autocoloricon.ini
+!README.md
+!README_moveReaperToNewMac.md
 
 # Ignore everything inside these folders by default
 Effects/*

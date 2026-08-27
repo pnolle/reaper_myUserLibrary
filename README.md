@@ -2,6 +2,8 @@
 
 This repo keeps the changes I made to files in my REAPER user library like updated JS FX or VST settings.
 
+Find a manual to move the portable installation of REAPER including everything ReaScipt / Reapack / SWS based, including samples and projects in [this separate README](./README_moveReaperToNewMac.md).
+
 ## How to use
 
 Clone this repo into the ``Users\<usr>\Library\Application Support\REAPER\`` folder.
