@@ -35,5 +35,6 @@ Scripts/*
 !Data/ix_keymaps/**
 !Scripts/Custom/
 !Scripts/Custom/**
+!Scripts/Suzuki Scripts/ReaDrum Machine/**
 !S&M.ini
 !_backupAndInstall/**
