@@ -34,6 +34,14 @@ Enhanced ``Map To Key`` with
 * mapping capabilities for CC messages
 * an enhanced @gfx display that shows configured mappings as well as incoming and outgoing MIDI messages
 
+#### Editing mapping sets
+
+The FX window lets you select a mapped note by clicking its row, adjust the input/output notes, then use **Apply** or **Remove**. To save that selected note to its text file, run the ReaScript action **MIDI KeyMap: Save selected note mapping** while the FX window is focused. Saving updates only that note mapping and leaves other note lines, CC mappings, and comments intact. Run the action again for each note you edit.
+
+Use **MIDI KeyMap: Create blank mapping set** to create a new set in ``Data/ix_keymaps/``. Then select it in the FX's **Mapping File** control and use **Reload Mapping**. If the new file is not listed yet, close and reopen the FX. The same reload control applies changes made to a mapping file outside the FX.
+
+To install the actions, open REAPER's Action List, choose **New action > Load ReaScript**, and load the Lua files from ``Scripts/Custom/MIDI KeyMap/``.
+
 #### Best practices
 
 Use case for this JSFX: Using external drum pads with a sampler on a track, that assigns sound samples to certain notes. 

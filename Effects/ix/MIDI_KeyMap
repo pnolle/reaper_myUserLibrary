@@ -22,6 +22,8 @@ desc: MIDI Map To Key v2 [IXix / koeHnik]
 
 slider2:/ix_keymaps:none:Mapping File // reads mapping file from REAPER/Data/ix_keymaps
 slider3:0<0,1,1{---,Reload Now}>Reload Mapping
+slider4:36<0,127,1>-Edit input note
+slider5:36<0,127,1>-Edit output note
 
 in_pin:none
 out_pin:none
@@ -38,6 +40,17 @@ function InitNoteHistory()
   i = historyOffset;
   loop(10,
     history[i] = -1;
+    i += 1;
+  );
+);
+
+function CountNoteMappings()
+  local(i)
+(
+  numMappings = 0;
+  i = 0;
+  loop(128,
+    map[i] != i ? numMappings += 1;
     i += 1;
   );
 );
@@ -85,6 +98,7 @@ in_note = 0;
 out_note = 0;
 
 InitNoteHistory();
+lastEditInput = slider4;
 
 ////////////////////////////////////////////////////////////////////////////////
 @slider
@@ -156,12 +170,20 @@ mapFile != slider2 | 0 || reload == 1 ?
   ) : mapFile = -1;
   
   // Count non-identity mappings
-  numMappings = 0;
-  i = 0;
-  loop(128, map[i] != i ? numMappings += 1; i += 1);
+  CountNoteMappings();
 
   // reset note display when selecting another mapping file
   InitNoteHistory();
+  slider5 = map[slider4];
+  sliderchange(slider5);
+  lastEditInput = slider4;
+);
+
+slider4 != lastEditInput ?
+(
+  lastEditInput = slider4;
+  slider5 = map[slider4];
+  sliderchange(slider5);
 );
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -250,7 +272,7 @@ while
 );
 
 /////////////////////////////////////////////////////////////////////////////////////////////////
-@gfx 360 360
+@gfx 480 440
 
 // Set up note name table
 function InitNoteNames()
@@ -285,7 +307,7 @@ function InitNoteNames()
 (
   InitNoteNames();
 
-  gfx_setfont(1, "Helvetica", 20, "biu");
+  gfx_setfont(1, "Helvetica", 16, "b");
 
   gfx_a = 1;
   gfx_r = gfx_g = gfx_b = 1;
@@ -296,18 +318,105 @@ function InitNoteNames()
 );
 
 count = 0;
+mouseDown = gfx_mouse_cap & 1;
+mousePressed = mouseDown && !lastMouseDown;
+lastMouseDown = mouseDown;
+
+// Note editor controls
+gfx_x = 5;
+gfx_y = 5;
+gfx_drawstr("Edit mapping");
+
+btnY = 30;
+btnH = 24;
+btnW = 26;
+gfx_y = btnY + 4;
+gfx_x = 5;
+gfx_drawstr("In");
+gfx_x = 35;
+gfx_rect(32, btnY, btnW, btnH, 0);
+gfx_x = 41;
+gfx_y = btnY + 4;
+gfx_drawstr("-");
+gfx_x = 64;
+gfx_y = btnY + 4;
+gfx_printf("%s (%d)", slider4, slider4);
+gfx_rect(112, btnY, btnW, btnH, 0);
+gfx_x = 121;
+gfx_y = btnY + 4;
+gfx_drawstr("+");
+
+gfx_x = 150;
+gfx_y = btnY + 4;
+gfx_drawstr("Out");
+gfx_rect(185, btnY, btnW, btnH, 0);
+gfx_x = 194;
+gfx_y = btnY + 4;
+gfx_drawstr("-");
+gfx_x = 217;
+gfx_y = btnY + 4;
+gfx_printf("%s (%d)", slider5, slider5);
+gfx_rect(265, btnY, btnW, btnH, 0);
+gfx_x = 274;
+gfx_y = btnY + 4;
+gfx_drawstr("+");
+
+gfx_rect(310, btnY, 62, btnH, 0);
+gfx_x = 321;
+gfx_y = btnY + 4;
+gfx_drawstr("Apply");
+gfx_rect(380, btnY, 62, btnH, 0);
+gfx_x = 388;
+gfx_y = btnY + 4;
+gfx_drawstr("Remove");
+
+mousePressed ?
+(
+  gfx_mouse_y >= btnY && gfx_mouse_y < btnY + btnH ?
+  (
+    gfx_mouse_x >= 32 && gfx_mouse_x < 32 + btnW ?
+      slider4 = max(0, slider4 - 1);
+    gfx_mouse_x >= 112 && gfx_mouse_x < 112 + btnW ?
+      slider4 = min(127, slider4 + 1);
+    gfx_mouse_x >= 185 && gfx_mouse_x < 185 + btnW ?
+      slider5 = max(0, slider5 - 1);
+    gfx_mouse_x >= 265 && gfx_mouse_x < 265 + btnW ?
+      slider5 = min(127, slider5 + 1);
+    gfx_mouse_x >= 310 && gfx_mouse_x < 372 ?
+    (
+      map[slider4] = slider5;
+      CountNoteMappings();
+      sliderchange(-1);
+    );
+    gfx_mouse_x >= 380 && gfx_mouse_x < 442 ?
+    (
+      map[slider4] = slider4;
+      slider5 = slider4;
+      CountNoteMappings();
+      sliderchange(slider5);
+      sliderchange(-1);
+    );
+    sliderchange(slider4);
+    sliderchange(slider5);
+  );
+);
+
+gfx_x = 5;
+gfx_y = 60;
+gfx_drawstr("Save the selected note with its ReaScript action.");
+
 marginL = 5;
-marginT = 15;
+marginT = 90;
 
 gfx_x = marginL;
-gfx_y = 5;
+gfx_y = 80;
 
 gfx_drawstr("Mapping");
 
-marginT = 25;
+marginT = 100;
 gfx_line(marginL, marginT, gfx_w - 2 * marginL, marginT); // full width line for all columns
 
-marginT = 35;
+marginT = 110;
 numMappings > 0 ?
 (
   // First column: note mappings
@@ -328,6 +437,17 @@ numMappings > 0 ?
     map[i] != i ?
     (
       count += 1;
+      rowX = octCol * colWidth + marginL;
+      rowY = octRow + noteRow * rowHeight + marginT;
+      mousePressed && gfx_mouse_x >= rowX && gfx_mouse_x < rowX + colWidth &&
+        gfx_mouse_y >= rowY && gfx_mouse_y < rowY + rowHeight ?
+      (
+        slider4 = i;
+        slider5 = map[i];
+        lastEditInput = i;
+        sliderchange(slider4);
+        sliderchange(slider5);
+      );
       gfx_printf("%s", i);
       gfx_x = octCol * colWidth + colWidth + marginL;
       gfx_printf("▶️ %s", map[i]); // This pulls the note names from numbered strings 0-127
@@ -361,7 +481,7 @@ numMappings > 0 ?
 :
 (
   gfx_x = marginL;
-  gfx_y = marginT;
+  gfx_y = 110;
   gfx_drawstr("Nothing to see here.");
 );
 
@@ -369,16 +489,16 @@ numMappings > 0 ?
 count = 0;
 printCount = 0;
 marginL = 185;
-marginT = 15;
+marginT = 90;
 
-gfx_y = 5;
+gfx_y = 80;
 
 gfx_x = colWidth + marginL;
 gfx_drawstr("MIDI In");
 gfx_x = 2 * colWidth + marginL;
 gfx_drawstr("▶️ MIDI Out");
 
-marginT = 35;
+marginT = 110;
 gfx_y = marginT;
 
 // To display (iterate backwards from most recent):
