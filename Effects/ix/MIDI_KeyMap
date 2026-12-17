@@ -91,9 +91,9 @@ ccMapOutOffset = 170;
 ccMapOutCount = 0;
 noteMapInOffset = 260;
 noteMapOutOffset = 400;
-noteNamesOffset = 10000;
-noteNameStride = 8;
-noteNameRootsOffset = 12000;
+noteNamesOffset = 0;
+noteNameStride = 1;
+noteNameRootsOffset = 128;
 
 // Variables for match() function
 in_ch = 0;
@@ -284,23 +284,23 @@ function InitNoteNames()
   local(s, n, o)
 (
   strcpy(noteNameRootsOffset, "C");
-  strcpy(noteNameRootsOffset + 8, "C#");
-  strcpy(noteNameRootsOffset + 16, "D");
-  strcpy(noteNameRootsOffset + 24, "D#");
-  strcpy(noteNameRootsOffset + 32, "E");
-  strcpy(noteNameRootsOffset + 40, "F");
-  strcpy(noteNameRootsOffset + 48, "F#");
-  strcpy(noteNameRootsOffset + 56, "G");
-  strcpy(noteNameRootsOffset + 64, "G#");
-  strcpy(noteNameRootsOffset + 72, "A");
-  strcpy(noteNameRootsOffset + 80, "A#");
-  strcpy(noteNameRootsOffset + 88, "B");
+  strcpy(noteNameRootsOffset + 1, "C#");
+  strcpy(noteNameRootsOffset + 2, "D");
+  strcpy(noteNameRootsOffset + 3, "D#");
+  strcpy(noteNameRootsOffset + 4, "E");
+  strcpy(noteNameRootsOffset + 5, "F");
+  strcpy(noteNameRootsOffset + 6, "F#");
+  strcpy(noteNameRootsOffset + 7, "G");
+  strcpy(noteNameRootsOffset + 8, "G#");
+  strcpy(noteNameRootsOffset + 9, "A");
+  strcpy(noteNameRootsOffset + 10, "A#");
+  strcpy(noteNameRootsOffset + 11, "B");
   s = 0;
   loop(128,
     n = s % 12;
     o = (s / 12) | 0;
     sprintf(noteNamesOffset + s * noteNameStride, "%s%d",
-      noteNameRootsOffset + n * noteNameStride, o);
+      noteNameRootsOffset + n, o);
     s += 1;
   );
 );
