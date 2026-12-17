@@ -35,6 +35,9 @@ function InitNoteHistory()
   local(i)
 (
   historyIndex = 0;
+  currentNote = -1;
+  currentOutputNote = -1;
+  noteFlash = 0;
   i = 0;
   loop(historySize,
     history[historyOffset + i] = -1;
@@ -70,7 +73,7 @@ statNoteOff = $x80; // 10000000 (1000 = Note Off, 0000 = lower 4 bits for channe
 statCC = $xB0;  // 10110000 (1011 = Control Change, 0000 = lower 4 bits for channel)
 
 // Note history
-historySize = 10;
+historySize = 32;
 historyOffset = 130;    // Start history at offset in memory behind map which is 0-127
 historyOutOffset = 220;
 historyIndex = 0;      // Current write position
@@ -214,8 +217,11 @@ while
         status == statNoteOn ?
         (
           // Add the input and mapped notes to the recent-note history.
+          currentNote = note;
+          currentOutputNote = map[note];
+          noteFlash = 1;
           history[historyOffset + historyIndex] = note;
-          historyOut[historyOutOffset + historyIndex] = map[note];
+          historyOut[historyOutOffset + historyIndex] = currentOutputNote;
           historyIndex = (historyIndex + 1) % historySize;
         );
         
@@ -332,7 +338,7 @@ mousePressed = mouseDown && !(lastMouseDown & 1);
 lastMouseDown = mouseDown;
 tableTop = 72;
 gfx_setfont(2, "Helvetica", 13);
-rowHeight = max(22, gfx_texth * 1.35);
+rowHeight = max(18, gfx_texth * 1.15);
 visibleRows = ((gfx_h - tableTop - 48) / rowHeight) | 0;
 visibleRows < 1 ? visibleRows = 1;
 maxPageStart = noteMapCount > 0 ? (((noteMapCount - 1) / visibleRows) | 0) : 0;
@@ -420,15 +426,79 @@ gfx_drawstr("Recent MIDI notes");
 gfx_setfont(2, "Helvetica", 13);
 gfx_x = liveX;
 gfx_y = 35;
-gfx_drawstr("Input [MIDI]  ->  Output [MIDI]");
+gfx_drawstr("Incoming notes and mapped output");
+
+cardX = liveX;
+cardY = 58;
+cardW = max(120, gfx_w - liveX - 20);
+cardH = 84;
+flash = noteFlash;
+noteFlash = max(0, noteFlash - 0.04);
+gfx_set(0.025 + flash * 0.07, 0.04 + flash * 0.10, 0.07 + flash * 0.16, 1);
+gfx_rect(cardX, cardY, cardW, cardH);
+gfx_set(0.18 + flash * 0.65, 0.55 + flash * 0.35, 0.85 + flash * 0.15, 1);
+gfx_rect(cardX, cardY, 4, cardH);
+gfx_set(0.72, 0.82, 0.94, 1);
+gfx_x = cardX + 13;
+gfx_y = cardY + 6;
+gfx_drawstr("INPUT MIDI");
+gfx_setfont(3, "Helvetica", 42, "b");
+gfx_set(0.84 + flash * 0.16, 0.91 + flash * 0.09, 1, 1);
+gfx_x = cardX + 12;
+gfx_y = cardY + 22;
+currentNote >= 0 ? gfx_printf("%d", currentNote) : gfx_drawstr("--");
+gfx_setfont(2, "Helvetica", 13);
+gfx_set(0.68, 0.82, 1, 1);
+gfx_x = cardX + 15;
+gfx_y = cardY + 65;
+currentNote >= 0 ?
+  gfx_printf("%s", noteNamesOffset + currentNote * noteNameStride)
+:
+  gfx_drawstr("Waiting for note");
+
+outputX = cardX + max(112, cardW * 0.53);
+gfx_set(0.72, 0.76, 0.8, 1);
+gfx_line(outputX - 10, cardY + 8, outputX - 10, cardY + cardH - 8);
+gfx_x = outputX;
+gfx_y = cardY + 6;
+gfx_drawstr("MAPPED OUTPUT");
+gfx_setfont(3, "Helvetica", min(26, max(16, cardW * 0.085)), "b");
+gfx_set(0.76, 0.92, 0.72, 1);
+gfx_x = outputX;
+gfx_y = cardY + 30;
+currentOutputNote >= 0 ?
+  gfx_printf("%s", noteNamesOffset + currentOutputNote * noteNameStride)
+:
+  gfx_drawstr("--");
+gfx_setfont(2, "Helvetica", 13);
+gfx_set(0.72, 0.76, 0.8, 1);
+gfx_x = outputX;
+gfx_y = cardY + 65;
+currentOutputNote >= 0 ?
+  gfx_printf("MIDI %d", currentOutputNote)
+:
+  gfx_drawstr("Waiting");
+
+historyTop = cardY + cardH + 12;
+historyRowHeight = max(16, gfx_texth * 1.1);
+historyBottom = gfx_h - 8;
+ccRows = min(ccMapInCount, 4);
+ccMapInCount > 0 ?
+  historyBottom = min(historyBottom, gfx_h - 18 - ccRows * rowHeight - 8);
+ccActive ?
+(
+  ccY = max(320, gfx_h - (ccRows + 3) * rowHeight - 18);
+  historyBottom = min(historyBottom, ccY - 8);
+);
+visibleHistoryRows = max(1, ((historyBottom - historyTop) / historyRowHeight) | 0);
 
 i = historySize - 1;
 liveRow = 0;
 loop(historySize,
   idx = historyOffset + (historyIndex + i) % historySize;
-  history[idx] > -1 ?
+  history[idx] > -1 && liveRow < visibleHistoryRows ?
   (
-    gfx_y = 62 + liveRow * rowHeight;
+    gfx_y = historyTop + liveRow * historyRowHeight;
     gfx_set(0.68, 0.82, 1, 1);
     gfx_x = liveX;
     gfx_printf("%s [%d]", noteNamesOffset + history[idx] * noteNameStride, history[idx]);
@@ -446,7 +516,7 @@ liveRow == 0 ?
 (
   gfx_set(0.72, 0.76, 0.8, 1);
   gfx_x = liveX;
-  gfx_y = 62;
+  gfx_y = historyTop;
   gfx_drawstr("Waiting for note-on...");
 );
 
