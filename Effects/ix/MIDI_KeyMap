@@ -22,8 +22,6 @@ desc: MIDI Map To Key v2 [IXix / koeHnik]
 
 slider2:/ix_keymaps:none:Mapping File // reads mapping file from REAPER/Data/ix_keymaps
 slider3:0<0,1,1{---,Reload Now}>Reload Mapping
-slider4:36<0,127,1>-Edit input note
-slider5:36<0,127,1>-Edit output note
 
 in_pin:none
 out_pin:none
@@ -36,23 +34,25 @@ ext_midi_bus = 1.0; // enables all 16 MIDI channels/buses for this JSFX
 function InitNoteHistory()
   local(i)
 (
-  // Explicitly initialize history array with -1s (invalid notes)
-  i = historyOffset;
-  loop(10,
-    history[i] = -1;
+  historyIndex = 0;
+  i = 0;
+  loop(historySize,
+    history[historyOffset + i] = -1;
+    historyOut[historyOutOffset + i] = -1;
     i += 1;
   );
 );
 
-function CountNoteMappings()
-  local(i)
+function FindNoteRow(note)
+  local(i, found)
 (
-  numMappings = 0;
+  found = -1;
   i = 0;
-  loop(128,
-    map[i] != i ? numMappings += 1;
+  loop(noteMapCount,
+    noteMapIn[i] == note && found < 0 ? found = i;
     i += 1;
   );
+  found;
 );
 
 // Set default mapping
@@ -72,6 +72,7 @@ statCC = $xB0;  // 10110000 (1011 = Control Change, 0000 = lower 4 bits for chan
 // Note history
 historySize = 10;
 historyOffset = 130;    // Start history at offset in memory behind map which is 0-127
+historyOutOffset = 220;
 historyIndex = 0;      // Current write position
 
 // globals
@@ -98,7 +99,6 @@ in_note = 0;
 out_note = 0;
 
 InitNoteHistory();
-lastEditInput = slider4;
 
 ////////////////////////////////////////////////////////////////////////////////
 @slider
@@ -123,6 +123,7 @@ mapFile != slider2 | 0 || reload == 1 ?
   // Reset CC mappings and globals
   ccMapInCount = 0;
   ccMapOutCount = 0;
+  noteMapCount = 0;
   status = 0;
   channel = 0;
   ccNum = 0;
@@ -161,7 +162,17 @@ mapFile != slider2 | 0 || reload == 1 ?
         match("%d = %d*", line, in_note, out_note) ?
         (
           in_note >= 0 && in_note < 128 && out_note >= 0 && out_note < 128 ?
+          (
+            row = FindNoteRow(in_note);
+            row < 0 ?
+            (
+              row = noteMapCount;
+              noteMapIn[row] = in_note;
+              noteMapCount += 1;
+            );
+            noteMapOut[row] = out_note;
             map[in_note] = out_note;
+          );
         );
       );
     );
@@ -169,21 +180,10 @@ mapFile != slider2 | 0 || reload == 1 ?
     file_close(fileHandle);
   ) : mapFile = -1;
   
-  // Count non-identity mappings
-  CountNoteMappings();
+  numMappings = noteMapCount;
 
   // reset note display when selecting another mapping file
   InitNoteHistory();
-  slider5 = map[slider4];
-  sliderchange(slider5);
-  lastEditInput = slider4;
-);
-
-slider4 != lastEditInput ?
-(
-  lastEditInput = slider4;
-  slider5 = map[slider4];
-  sliderchange(slider5);
 );
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -208,8 +208,9 @@ while
         
         status == statNoteOn ?
         (
-          // Add a new value in note history array (overwrites oldest)
+          // Add the input and mapped notes to the recent-note history.
           history[historyOffset + historyIndex] = note;
+          historyOut[historyOutOffset + historyIndex] = map[note];
           historyIndex = (historyIndex + 1) % historySize;
         );
         
@@ -272,13 +273,11 @@ while
 );
 
 /////////////////////////////////////////////////////////////////////////////////////////////////
-@gfx 480 440
+@gfx 650 520
 
-// Set up note name table
 function InitNoteNames()
   local(s, n, o)
 (
-  // Set these up so we can get the note string by (note % 12) + 128
   strcpy(128, "C");
   strcpy(129, "C#");
   strcpy(130, "D");
@@ -291,255 +290,183 @@ function InitNoteNames()
   strcpy(137, "A");
   strcpy(138, "A#");
   strcpy(139, "B");
-  
   s = 0;
-  loop
-  (
-    128,
+  loop(128,
     n = s % 12;
     o = (s / 12) | 0;
-    sprintf(s, "%s%d", n + 128, o); // n + 128 is the base string "C", "C#" etc. defined above
+    sprintf(s, "%s%d", n + 128, o);
     s += 1;
   );
+);
+
+function DrawButton(x, y, w, h, text)
+(
+  gfx_set(0.12, 0.13, 0.15, 1);
+  gfx_rect(x, y, w, h);
+  gfx_set(0.65, 0.68, 0.72, 1);
+  gfx_line(x, y, x + w, y);
+  gfx_line(x + w, y, x + w, y + h);
+  gfx_line(x + w, y + h, x, y + h);
+  gfx_line(x, y + h, x, y);
+  gfx_x = x + 8;
+  gfx_y = y + 3;
+  gfx_drawstr(text);
 );
 
 !gfxInitDone ?
 (
   InitNoteNames();
-
-  gfx_setfont(1, "Helvetica", 16, "b");
-
-  gfx_a = 1;
-  gfx_r = gfx_g = gfx_b = 1;
-  rowHeight = gfx_texth * 1.5;
-  colWidth = 100;
-  
   gfxInitDone = 1;
+  pageStart = 0;
+  lastMouseDown = 0;
 );
 
-count = 0;
-mouseDown = gfx_mouse_cap & 1;
+mouseDown = mouse_cap & 1;
 mousePressed = mouseDown && !lastMouseDown;
 lastMouseDown = mouseDown;
+rowHeight = max(22, gfx_texth * 1.35);
+tableTop = 72;
+visibleRows = ((gfx_h - tableTop - 48) / rowHeight) | 0;
+visibleRows < 1 ? visibleRows = 1;
+pageStart < 0 ? pageStart = 0;
+pageStart + visibleRows > noteMapCount ?
+  pageStart = max(0, ((noteMapCount - 1) / visibleRows) | 0) * visibleRows;
 
-// Note editor controls
-gfx_x = 5;
-gfx_y = 5;
-gfx_drawstr("Edit mapping");
+gfx_set(0.025, 0.03, 0.04, 1);
+gfx_rect(0, 0, gfx_w, gfx_h);
+gfx_setfont(1, "Helvetica", 16, "b");
+gfx_set(0.91, 0.93, 0.96, 1);
+gfx_x = 10;
+gfx_y = 8;
+gfx_drawstr("Configured note mappings");
+gfx_setfont(2, "Helvetica", 13);
+gfx_x = 12;
+gfx_y = 35;
+gfx_drawstr("Input note [MIDI]  ->  Output note [MIDI]");
+gfx_x = 12;
+gfx_y = 52;
+gfx_printf("%d mappings", noteMapCount);
+gfx_set(0.65, 0.68, 0.72, 1);
+gfx_line(10, 65, min(gfx_w - 10, 286), 65);
 
-btnY = 30;
-btnH = 24;
-btnW = 26;
-gfx_y = btnY + 4;
-gfx_x = 5;
-gfx_drawstr("In");
-gfx_x = 35;
-gfx_rect(32, btnY, btnW, btnH, 0);
-gfx_x = 41;
-gfx_y = btnY + 4;
-gfx_drawstr("-");
-gfx_x = 64;
-gfx_y = btnY + 4;
-gfx_printf("%s (%d)", slider4, slider4);
-gfx_rect(112, btnY, btnW, btnH, 0);
-gfx_x = 121;
-gfx_y = btnY + 4;
-gfx_drawstr("+");
-
-gfx_x = 150;
-gfx_y = btnY + 4;
-gfx_drawstr("Out");
-gfx_rect(185, btnY, btnW, btnH, 0);
-gfx_x = 194;
-gfx_y = btnY + 4;
-gfx_drawstr("-");
-gfx_x = 217;
-gfx_y = btnY + 4;
-gfx_printf("%s (%d)", slider5, slider5);
-gfx_rect(265, btnY, btnW, btnH, 0);
-gfx_x = 274;
-gfx_y = btnY + 4;
-gfx_drawstr("+");
-
-gfx_rect(310, btnY, 62, btnH, 0);
-gfx_x = 321;
-gfx_y = btnY + 4;
-gfx_drawstr("Apply");
-gfx_rect(380, btnY, 62, btnH, 0);
-gfx_x = 388;
-gfx_y = btnY + 4;
-gfx_drawstr("Remove");
-
-mousePressed ?
-(
-  gfx_mouse_y >= btnY && gfx_mouse_y < btnY + btnH ?
+row = 0;
+loop(visibleRows,
+  mappingIndex = pageStart + row;
+  mappingIndex < noteMapCount ?
   (
-    gfx_mouse_x >= 32 && gfx_mouse_x < 32 + btnW ?
-      slider4 = max(0, slider4 - 1);
-    gfx_mouse_x >= 112 && gfx_mouse_x < 112 + btnW ?
-      slider4 = min(127, slider4 + 1);
-    gfx_mouse_x >= 185 && gfx_mouse_x < 185 + btnW ?
-      slider5 = max(0, slider5 - 1);
-    gfx_mouse_x >= 265 && gfx_mouse_x < 265 + btnW ?
-      slider5 = min(127, slider5 + 1);
-    gfx_mouse_x >= 310 && gfx_mouse_x < 372 ?
-    (
-      map[slider4] = slider5;
-      CountNoteMappings();
-      sliderchange(-1);
-    );
-    gfx_mouse_x >= 380 && gfx_mouse_x < 442 ?
-    (
-      map[slider4] = slider4;
-      slider5 = slider4;
-      CountNoteMappings();
-      sliderchange(slider5);
-      sliderchange(-1);
-    );
-    sliderchange(slider4);
-    sliderchange(slider5);
+    rowY = tableTop + row * rowHeight;
+    row % 2 ? gfx_set(0.045, 0.05, 0.065, 1) : gfx_set(0.075, 0.085, 0.105, 1);
+    gfx_rect(8, rowY, 278, rowHeight);
+    gfx_set(0.68, 0.82, 1, 1);
+    gfx_x = 13;
+    gfx_y = rowY + 3;
+    gfx_printf("%s [%d]", noteMapIn[mappingIndex], noteMapIn[mappingIndex]);
+    gfx_set(0.72, 0.76, 0.8, 1);
+    gfx_x = 112;
+    gfx_y = rowY + 3;
+    gfx_drawstr("->");
+    gfx_set(0.76, 0.88, 0.72, 1);
+    gfx_x = 139;
+    gfx_y = rowY + 3;
+    gfx_printf("%s [%d]", noteMapOut[mappingIndex], noteMapOut[mappingIndex]);
   );
+  row += 1;
+);
+noteMapCount == 0 ?
+(
+  gfx_set(0.72, 0.76, 0.8, 1);
+  gfx_x = 12;
+  gfx_y = tableTop + 4;
+  gfx_drawstr("No note mappings in this set.");
 );
 
-gfx_x = 5;
-gfx_y = 60;
-gfx_drawstr("Save the selected note with its ReaScript action.");
-
-marginL = 5;
-marginT = 90;
-
-gfx_x = marginL;
-gfx_y = 80;
-
-gfx_drawstr("Mapping");
-
-marginT = 100;
-gfx_line(marginL, marginT, gfx_w - 2 * marginL, marginT); // full width line for all columns
-
-marginT = 110;
-numMappings > 0 ?
-(
-  // First column: note mappings
-  i = 0;
-  loop
-  (
-    128,
-    
-    noteRow = count % 12;
-    oct = (count / 12) | 0;
-
-    octRow = ((oct / 5) | 0) * (rowHeight * 13) |  0; // 13 for spacing
-    octCol = oct % 5;
-
-    gfx_x = octCol * colWidth + marginL;
-    gfx_y = octRow + noteRow * rowHeight + marginT;
-    
-    map[i] != i ?
-    (
-      count += 1;
-      rowX = octCol * colWidth + marginL;
-      rowY = octRow + noteRow * rowHeight + marginT;
-      mousePressed && gfx_mouse_x >= rowX && gfx_mouse_x < rowX + colWidth &&
-        gfx_mouse_y >= rowY && gfx_mouse_y < rowY + rowHeight ?
-      (
-        slider4 = i;
-        slider5 = map[i];
-        lastEditInput = i;
-        sliderchange(slider4);
-        sliderchange(slider5);
-      );
-      gfx_printf("%s", i);
-      gfx_x = octCol * colWidth + colWidth + marginL;
-      gfx_printf("▶️ %s", map[i]); // This pulls the note names from numbered strings 0-127
-    );
-    
-    i += 1;
-  );
-
-  // First column: CC mappings
-  m = 0;
-  loop
-  (
-    ccMapInCount,    // Loop only as many times as we have entries
-    
-    // Read out CC mapping
-    iIn = ccMapInOffset + m;
-    iOut = ccMapOutOffset + m;
-    (
-      gfx_x = octCol * colWidth + marginL;
-      gfx_y += rowHeight;  
-      // Use %d not %s - ccMapIn/Out contains CC numbers, not string pointers. Because of EEL2's memory layout, using %s would print out note names that were mapped in InitNoteNames().
-      gfx_printf("ch%d cc%d", ccMapIn[iIn], ccMapIn[iIn+1]); 
-      gfx_x = octCol * colWidth + colWidth + marginL;
-      gfx_printf("▶️ ch%d cc%d", ccMapOut[iOut], ccMapOut[iOut+1]); 
-    );
-
-    m += 2;
-  );
-
-)
+pagerY = gfx_h - 35;
+DrawButton(10, pagerY, 68, 25, "Prev");
+DrawButton(86, pagerY, 68, 25, "Next");
+gfx_set(0.91, 0.93, 0.96, 1);
+gfx_x = 166;
+gfx_y = pagerY + 4;
+noteMapCount > 0 ?
+  gfx_printf("%d-%d / %d", pageStart + 1, min(noteMapCount, pageStart + visibleRows), noteMapCount)
 :
+  gfx_drawstr("No mappings");
+
+mousePressed && mouse_y >= pagerY && mouse_y < pagerY + 25 ?
 (
-  gfx_x = marginL;
-  gfx_y = 110;
-  gfx_drawstr("Nothing to see here.");
+  mouse_x >= 10 && mouse_x < 78 ?
+    pageStart = max(0, pageStart - visibleRows);
+  mouse_x >= 86 && mouse_x < 154 && pageStart + visibleRows < noteMapCount ?
+    pageStart += visibleRows;
 );
 
-// Second column: Incoming / outgoing MIDI notes
-count = 0;
-printCount = 0;
-marginL = 185;
-marginT = 90;
+liveX = max(310, gfx_w * 0.50);
+gfx_set(0.72, 0.76, 0.8, 1);
+gfx_line(liveX - 16, 10, liveX - 16, gfx_h - 12);
+gfx_set(0.91, 0.93, 0.96, 1);
+gfx_setfont(1, "Helvetica", 16, "b");
+gfx_x = liveX;
+gfx_y = 8;
+gfx_drawstr("Recent MIDI notes");
+gfx_setfont(2, "Helvetica", 13);
+gfx_x = liveX;
+gfx_y = 35;
+gfx_drawstr("Input [MIDI]  ->  Output [MIDI]");
 
-gfx_y = 80;
-
-gfx_x = colWidth + marginL;
-gfx_drawstr("MIDI In");
-gfx_x = 2 * colWidth + marginL;
-gfx_drawstr("▶️ MIDI Out");
-
-marginT = 110;
-gfx_y = marginT;
-
-// To display (iterate backwards from most recent):
 i = historySize - 1;
+liveRow = 0;
 loop(historySize,
-  // reading note history
   idx = historyOffset + (historyIndex + i) % historySize;
-  history[idx] > -1 ? 
+  history[idx] > -1 ?
   (
-    // positioning
-    noteRow = count % 12;
-    oct = (count / 12) | 0;
-
-    octRow = ((oct / 5) | 0) * (rowHeight * 13) |  0; // 13 for spacing
-    octCol = oct % 5;
-
-    gfx_x = octCol * colWidth + marginL;
-    gfx_y = octRow + noteRow * rowHeight + marginT;
-    
-    // print values
-    gfx_x = colWidth + marginL;
-    gfx_printf("%s", history[idx]);
-
-    gfx_x = 2 * colWidth + marginL;
-    gfx_printf("▶️ %s ... status: %d ? %d : %d", map[history[idx]], status, statNoteOn, statNoteOff);
-    printCount += 1;
+    gfx_y = 62 + liveRow * rowHeight;
+    gfx_set(0.68, 0.82, 1, 1);
+    gfx_x = liveX;
+    gfx_printf("%s [%d]", history[idx], history[idx]);
+    gfx_set(0.72, 0.76, 0.8, 1);
+    gfx_drawstr("  ->  ");
+    gfx_set(0.76, 0.88, 0.72, 1);
+    gfx_printf("%s [%d]", historyOut[historyOutOffset + (historyIndex + i) % historySize],
+      historyOut[historyOutOffset + (historyIndex + i) % historySize]);
+    liveRow += 1;
   );
-
   i -= 1;
-  count += 1;
+);
+liveRow == 0 ?
+(
+  gfx_set(0.72, 0.76, 0.8, 1);
+  gfx_x = liveX;
+  gfx_y = 62;
+  gfx_drawstr("Waiting for note-on...");
 );
 
-// CC display below - position underneath maximum note history display
-ccActive == 1 ? 
+ccActive ?
 (
-  gfx_x = colWidth + marginL;
-  printCount > 0 ?
-  (
-    gfx_y += rowHeight * 2;
+  ccY = max(320, gfx_h - (min(ccMapInCount, 4) + 3) * rowHeight - 18);
+  gfx_set(0.72, 0.76, 0.8, 1);
+  gfx_x = liveX;
+  gfx_y = ccY;
+  gfx_drawstr("Last CC");
+  gfx_x = liveX;
+  gfx_y += rowHeight;
+  gfx_printf("ch%d cc%d -> ch%d cc%d  value %d",
+    channel + 1, ccNum, ccChannelOut + 1, ccNumOut, ccValue);
+);
+
+ccMapInCount > 0 ?
+(
+  gfx_set(0.72, 0.76, 0.8, 1);
+  gfx_x = liveX;
+  gfx_y = gfx_h - 18 - min(ccMapInCount, 4) * rowHeight;
+  gfx_drawstr("CC mappings");
+  m = 0;
+  loop(min(ccMapInCount, 4),
+    iIn = ccMapInOffset + m * 2;
+    iOut = ccMapOutOffset + m * 2;
+    gfx_x = liveX;
+    gfx_y += rowHeight;
+    gfx_printf("ch%d cc%d -> ch%d cc%d",
+      ccMapIn[iIn], ccMapIn[iIn + 1],
+      ccMapOut[iOut], ccMapOut[iOut + 1]);
+    m += 1;
   );
-  gfx_printf("ch%d cc %d", channel+1, ccNum);
-  gfx_x = 2 * colWidth + marginL;
-  gfx_printf("▶️ ch%d cc%d | value: %d ... status: %d", ccChannelOut+1, ccNumOut, ccValue, status);
 );
