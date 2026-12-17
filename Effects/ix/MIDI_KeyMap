@@ -49,7 +49,7 @@ function FindNoteRow(note)
   found = -1;
   i = 0;
   loop(noteMapCount,
-    noteMapIn[i] == note && found < 0 ? found = i;
+    noteMapData[noteMapInOffset + i] == note && found < 0 ? found = i;
     i += 1;
   );
   found;
@@ -89,6 +89,11 @@ ccMapInOffset = 150;
 ccMapInCount = 0;
 ccMapOutOffset = 170;
 ccMapOutCount = 0;
+noteMapInOffset = 260;
+noteMapOutOffset = 400;
+noteNamesOffset = 10000;
+noteNameStride = 8;
+noteNameRootsOffset = 12000;
 
 // Variables for match() function
 in_ch = 0;
@@ -167,10 +172,10 @@ mapFile != slider2 | 0 || reload == 1 ?
             row < 0 ?
             (
               row = noteMapCount;
-              noteMapIn[row] = in_note;
+              noteMapData[noteMapInOffset + row] = in_note;
               noteMapCount += 1;
             );
-            noteMapOut[row] = out_note;
+            noteMapData[noteMapOutOffset + row] = out_note;
             map[in_note] = out_note;
           );
         );
@@ -278,32 +283,33 @@ while
 function InitNoteNames()
   local(s, n, o)
 (
-  strcpy(128, "C");
-  strcpy(129, "C#");
-  strcpy(130, "D");
-  strcpy(131, "D#");
-  strcpy(132, "E");
-  strcpy(133, "F");
-  strcpy(134, "F#");
-  strcpy(135, "G");
-  strcpy(136, "G#");
-  strcpy(137, "A");
-  strcpy(138, "A#");
-  strcpy(139, "B");
+  strcpy(noteNameRootsOffset, "C");
+  strcpy(noteNameRootsOffset + 8, "C#");
+  strcpy(noteNameRootsOffset + 16, "D");
+  strcpy(noteNameRootsOffset + 24, "D#");
+  strcpy(noteNameRootsOffset + 32, "E");
+  strcpy(noteNameRootsOffset + 40, "F");
+  strcpy(noteNameRootsOffset + 48, "F#");
+  strcpy(noteNameRootsOffset + 56, "G");
+  strcpy(noteNameRootsOffset + 64, "G#");
+  strcpy(noteNameRootsOffset + 72, "A");
+  strcpy(noteNameRootsOffset + 80, "A#");
+  strcpy(noteNameRootsOffset + 88, "B");
   s = 0;
   loop(128,
     n = s % 12;
     o = (s / 12) | 0;
-    sprintf(s, "%s%d", n + 128, o);
+    sprintf(noteNamesOffset + s * noteNameStride, "%s%d",
+      noteNameRootsOffset + n * noteNameStride, o);
     s += 1;
   );
 );
 
-function DrawButton(x, y, w, h, text)
+function DrawButton(x, y, w, h, text, enabled)
 (
-  gfx_set(0.12, 0.13, 0.15, 1);
+  enabled ? gfx_set(0.12, 0.13, 0.15, 1) : gfx_set(0.06, 0.07, 0.08, 1);
   gfx_rect(x, y, w, h);
-  gfx_set(0.65, 0.68, 0.72, 1);
+  enabled ? gfx_set(0.65, 0.68, 0.72, 1) : gfx_set(0.3, 0.32, 0.35, 1);
   gfx_line(x, y, x + w, y);
   gfx_line(x + w, y, x + w, y + h);
   gfx_line(x + w, y + h, x, y + h);
@@ -322,15 +328,24 @@ function DrawButton(x, y, w, h, text)
 );
 
 mouseDown = mouse_cap & 1;
-mousePressed = mouseDown && !lastMouseDown;
+mousePressed = mouseDown && !(lastMouseDown & 1);
 lastMouseDown = mouseDown;
-rowHeight = max(22, gfx_texth * 1.35);
 tableTop = 72;
+gfx_setfont(2, "Helvetica", 13);
+rowHeight = max(22, gfx_texth * 1.35);
 visibleRows = ((gfx_h - tableTop - 48) / rowHeight) | 0;
 visibleRows < 1 ? visibleRows = 1;
-pageStart < 0 ? pageStart = 0;
-pageStart + visibleRows > noteMapCount ?
-  pageStart = max(0, ((noteMapCount - 1) / visibleRows) | 0) * visibleRows;
+maxPageStart = noteMapCount > 0 ? (((noteMapCount - 1) / visibleRows) | 0) : 0;
+maxPageStart *= visibleRows;
+pageStart = min(max(0, pageStart), maxPageStart);
+pagerY = gfx_h - 35;
+mousePressed && mouse_y >= pagerY && mouse_y < pagerY + 25 ?
+(
+  mouse_x >= 10 && mouse_x < 78 && pageStart > 0 ?
+    pageStart = max(0, pageStart - visibleRows);
+  mouse_x >= 86 && mouse_x < 154 && pageStart < maxPageStart ?
+    pageStart = min(maxPageStart, pageStart + visibleRows);
+);
 
 gfx_set(0.025, 0.03, 0.04, 1);
 gfx_rect(0, 0, gfx_w, gfx_h);
@@ -360,7 +375,9 @@ loop(visibleRows,
     gfx_set(0.68, 0.82, 1, 1);
     gfx_x = 13;
     gfx_y = rowY + 3;
-    gfx_printf("%s [%d]", noteMapIn[mappingIndex], noteMapIn[mappingIndex]);
+    gfx_printf("%s [%d]",
+      noteNamesOffset + noteMapData[noteMapInOffset + mappingIndex] * noteNameStride,
+      noteMapData[noteMapInOffset + mappingIndex]);
     gfx_set(0.72, 0.76, 0.8, 1);
     gfx_x = 112;
     gfx_y = rowY + 3;
@@ -368,7 +385,9 @@ loop(visibleRows,
     gfx_set(0.76, 0.88, 0.72, 1);
     gfx_x = 139;
     gfx_y = rowY + 3;
-    gfx_printf("%s [%d]", noteMapOut[mappingIndex], noteMapOut[mappingIndex]);
+    gfx_printf("%s [%d]",
+      noteNamesOffset + noteMapData[noteMapOutOffset + mappingIndex] * noteNameStride,
+      noteMapData[noteMapOutOffset + mappingIndex]);
   );
   row += 1;
 );
@@ -380,9 +399,8 @@ noteMapCount == 0 ?
   gfx_drawstr("No note mappings in this set.");
 );
 
-pagerY = gfx_h - 35;
-DrawButton(10, pagerY, 68, 25, "Prev");
-DrawButton(86, pagerY, 68, 25, "Next");
+DrawButton(10, pagerY, 68, 25, "Prev", pageStart > 0);
+DrawButton(86, pagerY, 68, 25, "Next", pageStart < maxPageStart);
 gfx_set(0.91, 0.93, 0.96, 1);
 gfx_x = 166;
 gfx_y = pagerY + 4;
@@ -390,14 +408,6 @@ noteMapCount > 0 ?
   gfx_printf("%d-%d / %d", pageStart + 1, min(noteMapCount, pageStart + visibleRows), noteMapCount)
 :
   gfx_drawstr("No mappings");
-
-mousePressed && mouse_y >= pagerY && mouse_y < pagerY + 25 ?
-(
-  mouse_x >= 10 && mouse_x < 78 ?
-    pageStart = max(0, pageStart - visibleRows);
-  mouse_x >= 86 && mouse_x < 154 && pageStart + visibleRows < noteMapCount ?
-    pageStart += visibleRows;
-);
 
 liveX = max(310, gfx_w * 0.50);
 gfx_set(0.72, 0.76, 0.8, 1);
@@ -421,11 +431,12 @@ loop(historySize,
     gfx_y = 62 + liveRow * rowHeight;
     gfx_set(0.68, 0.82, 1, 1);
     gfx_x = liveX;
-    gfx_printf("%s [%d]", history[idx], history[idx]);
+    gfx_printf("%s [%d]", noteNamesOffset + history[idx] * noteNameStride, history[idx]);
     gfx_set(0.72, 0.76, 0.8, 1);
     gfx_drawstr("  ->  ");
     gfx_set(0.76, 0.88, 0.72, 1);
-    gfx_printf("%s [%d]", historyOut[historyOutOffset + (historyIndex + i) % historySize],
+    gfx_printf("%s [%d]",
+      noteNamesOffset + historyOut[historyOutOffset + (historyIndex + i) % historySize] * noteNameStride,
       historyOut[historyOutOffset + (historyIndex + i) % historySize]);
     liveRow += 1;
   );
