@@ -203,7 +203,18 @@ mapFile != slider2 | 0 || reload == 1 ?
       (
         // Try to match note mapping: IN_NOTE = OUT_NOTE | optional name
         strcpy(noteParseSlot, "");
-        hasNoteLabel = match("%d = %d | %s", line, in_note, out_note, noteParseSlot);
+        hasNoteLabel = match("%d = %d | %S//*", line, in_note, out_note, noteParseSlot);
+        hasNoteLabel ?
+        (
+          noteLabelLength = strlen(noteParseSlot);
+          while(noteLabelLength > 0 && str_getchar(noteParseSlot, noteLabelLength - 1) == 32)
+          (
+            noteLabelLength -= 1;
+            str_setchar(noteParseSlot, noteLabelLength, 0);
+          );
+        )
+        :
+          hasNoteLabel = match("%d = %d | %s", line, in_note, out_note, noteParseSlot);
         hasNoteMapping = hasNoteLabel || match("%d = %d*", line, in_note, out_note);
         hasNoteMapping ?
         (
