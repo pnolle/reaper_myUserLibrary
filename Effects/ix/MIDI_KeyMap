@@ -37,6 +37,7 @@ function InitNoteHistory()
   historyIndex = 0;
   currentNote = -1;
   currentOutputNote = -1;
+  currentMapRow = -1;
   noteFlash = 0;
   i = 0;
   loop(historySize,
@@ -94,9 +95,16 @@ ccMapOutOffset = 170;
 ccMapOutCount = 0;
 noteMapInOffset = 260;
 noteMapOutOffset = 400;
+noteMapCategoryOffset = 540;
+viewRowTypeOffset = 700;
+viewRowDataOffset = 1000;
 noteNamesOffset = 0;
 noteNameStride = 1;
 noteNameRootsOffset = 128;
+categoryNameBase = 640;
+noteLabelBase = 800;
+categoryParseSlot = 930;
+noteParseSlot = 931;
 
 // Variables for match() function
 in_ch = 0;
@@ -132,6 +140,8 @@ mapFile != slider2 | 0 || reload == 1 ?
   ccMapInCount = 0;
   ccMapOutCount = 0;
   noteMapCount = 0;
+  categoryCount = 0;
+  activeCategory = 0;
   status = 0;
   channel = 0;
   ccNum = 0;
@@ -148,6 +158,31 @@ mapFile != slider2 | 0 || reload == 1 ?
     (
       // Skip empty lines and comments
       line[0] == 0 || line[0] == '/' ? continue;
+
+      lineLength = strlen(line);
+      line[0] == '[' && str_getchar(line, lineLength - 1) == 93 ?
+      (
+        strcpy_from(categoryParseSlot, line, 1);
+        str_setchar(categoryParseSlot, strlen(categoryParseSlot) - 1, 0);
+        categoryNameLength = strlen(categoryParseSlot);
+        activeCategory = 0;
+        categoryNameLength > 0 ?
+        (
+          categoryIndex = 1;
+          while(categoryIndex <= categoryCount && strcmp(categoryNameBase + categoryIndex, categoryParseSlot) != 0)
+          (
+            categoryIndex += 1;
+          );
+          categoryIndex > categoryCount && categoryCount < 128 ?
+          (
+            categoryCount += 1;
+            categoryIndex = categoryCount;
+            strcpy(categoryNameBase + categoryIndex, categoryParseSlot);
+          );
+          categoryIndex <= categoryCount ? activeCategory = categoryIndex;
+        );
+        continue;
+      );
       
       // Try to match CC mapping: cc IN_CHANNEL IN_CC = OUT_CHANNEL OUT_CC
       match("cc %d %d = %d %d*", line, in_ch, in_cc, out_ch, out_cc) ?
@@ -166,8 +201,11 @@ mapFile != slider2 | 0 || reload == 1 ?
       )
       :
       (
-        // Try to match note mapping: IN_NOTE = OUT_NOTE
-        match("%d = %d*", line, in_note, out_note) ?
+        // Try to match note mapping: IN_NOTE = OUT_NOTE | optional name
+        strcpy(noteParseSlot, "");
+        hasNoteLabel = match("%d = %d | %s", line, in_note, out_note, noteParseSlot);
+        hasNoteMapping = hasNoteLabel || match("%d = %d*", line, in_note, out_note);
+        hasNoteMapping ?
         (
           in_note >= 0 && in_note < 128 && out_note >= 0 && out_note < 128 ?
           (
@@ -179,6 +217,8 @@ mapFile != slider2 | 0 || reload == 1 ?
               noteMapCount += 1;
             );
             noteMapData[noteMapOutOffset + row] = out_note;
+            noteMapCategory[noteMapCategoryOffset + row] = activeCategory;
+            hasNoteLabel ? strcpy(noteLabelBase + row, noteParseSlot) : strcpy(noteLabelBase + row, "");
             map[in_note] = out_note;
           );
         );
@@ -187,6 +227,27 @@ mapFile != slider2 | 0 || reload == 1 ?
     
     file_close(fileHandle);
   ) : mapFile = -1;
+
+  viewRowCount = 0;
+  previousCategory = -1;
+  i = 0;
+  loop(noteMapCount,
+    categoryIndex = noteMapCategory[noteMapCategoryOffset + i];
+    categoryIndex != previousCategory ?
+    (
+      categoryIndex > 0 ?
+      (
+        viewRowType[viewRowTypeOffset + viewRowCount] = 1;
+        viewRowData[viewRowDataOffset + viewRowCount] = categoryIndex;
+        viewRowCount += 1;
+      );
+      previousCategory = categoryIndex;
+    );
+    viewRowType[viewRowTypeOffset + viewRowCount] = 0;
+    viewRowData[viewRowDataOffset + viewRowCount] = i;
+    viewRowCount += 1;
+    i += 1;
+  );
   
   numMappings = noteMapCount;
 
@@ -219,6 +280,7 @@ while
           // Add the input and mapped notes to the recent-note history.
           currentNote = note;
           currentOutputNote = map[note];
+          currentMapRow = FindNoteRow(note);
           noteFlash = 1;
           history[historyOffset + historyIndex] = note;
           historyOut[historyOutOffset + historyIndex] = currentOutputNote;
@@ -341,7 +403,7 @@ gfx_setfont(2, "Helvetica", 13);
 rowHeight = max(18, gfx_texth * 1.15);
 visibleRows = ((gfx_h - tableTop - 48) / rowHeight) | 0;
 visibleRows < 1 ? visibleRows = 1;
-maxPageStart = noteMapCount > 0 ? (((noteMapCount - 1) / visibleRows) | 0) : 0;
+maxPageStart = viewRowCount > 0 ? (((viewRowCount - 1) / visibleRows) | 0) : 0;
 maxPageStart *= visibleRows;
 pageStart = min(max(0, pageStart), maxPageStart);
 pagerY = gfx_h - 35;
@@ -372,28 +434,49 @@ gfx_line(10, 65, min(gfx_w - 10, 286), 65);
 
 row = 0;
 loop(visibleRows,
-  mappingIndex = pageStart + row;
-  mappingIndex < noteMapCount ?
+  viewIndex = pageStart + row;
+  viewIndex < viewRowCount ?
   (
     rowY = tableTop + row * rowHeight;
-    row % 2 ? gfx_set(0.045, 0.05, 0.065, 1) : gfx_set(0.075, 0.085, 0.105, 1);
-    gfx_rect(8, rowY, 278, rowHeight);
-    gfx_set(0.68, 0.82, 1, 1);
-    gfx_x = 13;
-    gfx_y = rowY + 3;
-    gfx_printf("%s [%d]",
-      noteNamesOffset + noteMapData[noteMapInOffset + mappingIndex] * noteNameStride,
-      noteMapData[noteMapInOffset + mappingIndex]);
-    gfx_set(0.72, 0.76, 0.8, 1);
-    gfx_x = 112;
-    gfx_y = rowY + 3;
-    gfx_drawstr("->");
-    gfx_set(0.76, 0.88, 0.72, 1);
-    gfx_x = 139;
-    gfx_y = rowY + 3;
-    gfx_printf("%s [%d]",
-      noteNamesOffset + noteMapData[noteMapOutOffset + mappingIndex] * noteNameStride,
-      noteMapData[noteMapOutOffset + mappingIndex]);
+    viewRowType[viewRowTypeOffset + viewIndex] ?
+    (
+      categoryIndex = viewRowData[viewRowDataOffset + viewIndex];
+      gfx_set(0.11, 0.15, 0.2, 1);
+      gfx_rect(8, rowY, 278, rowHeight);
+      gfx_set(0.86, 0.9, 0.97, 1);
+      gfx_x = 13;
+      gfx_y = rowY + 3;
+      gfx_printf("%s", categoryNameBase + categoryIndex);
+    )
+    :
+    (
+      mappingIndex = viewRowData[viewRowDataOffset + viewIndex];
+      row % 2 ? gfx_set(0.045, 0.05, 0.065, 1) : gfx_set(0.075, 0.085, 0.105, 1);
+      gfx_rect(8, rowY, 278, rowHeight);
+      gfx_set(0.68, 0.82, 1, 1);
+      gfx_x = 13;
+      gfx_y = rowY + 3;
+      gfx_printf("%s [%d]",
+        noteNamesOffset + noteMapData[noteMapInOffset + mappingIndex] * noteNameStride,
+        noteMapData[noteMapInOffset + mappingIndex]);
+      gfx_set(0.72, 0.76, 0.8, 1);
+      gfx_x = 112;
+      gfx_y = rowY + 3;
+      gfx_drawstr("->");
+      gfx_set(0.76, 0.88, 0.72, 1);
+      gfx_x = 139;
+      gfx_y = rowY + 3;
+      gfx_printf("%s [%d]",
+        noteNamesOffset + noteMapData[noteMapOutOffset + mappingIndex] * noteNameStride,
+        noteMapData[noteMapOutOffset + mappingIndex]);
+      strlen(noteLabelBase + mappingIndex) > 0 ?
+      (
+        gfx_x = 205;
+        gfx_y = rowY + 3;
+        gfx_set(0.82, 0.84, 0.88, 1);
+        gfx_printf("%s", noteLabelBase + mappingIndex);
+      );
+    );
   );
   row += 1;
 );
@@ -410,8 +493,8 @@ DrawButton(86, pagerY, 68, 25, "Next", pageStart < maxPageStart);
 gfx_set(0.91, 0.93, 0.96, 1);
 gfx_x = 166;
 gfx_y = pagerY + 4;
-noteMapCount > 0 ?
-  gfx_printf("%d-%d / %d", pageStart + 1, min(noteMapCount, pageStart + visibleRows), noteMapCount)
+viewRowCount > 0 ?
+  gfx_printf("%d-%d / %d rows", pageStart + 1, min(viewRowCount, pageStart + visibleRows), viewRowCount)
 :
   gfx_drawstr("No mappings");
 
@@ -431,7 +514,7 @@ gfx_drawstr("Incoming notes and mapped output");
 cardX = liveX;
 cardY = 58;
 cardW = max(120, gfx_w - liveX - 20);
-cardH = 84;
+cardH = 100;
 flash = noteFlash;
 noteFlash = max(0, noteFlash - 0.04);
 gfx_set(0.025 + flash * 0.07, 0.04 + flash * 0.10, 0.07 + flash * 0.16, 1);
@@ -455,7 +538,24 @@ currentNote >= 0 ?
   gfx_printf("%s", noteNamesOffset + currentNote * noteNameStride)
 :
   gfx_drawstr("Waiting for note");
+gfx_setfont(2, "Helvetica", 11);
+gfx_set(0.82, 0.86, 0.92, 1);
+gfx_x = cardX + 15;
+gfx_y = cardY + 82;
+currentMapRow >= 0 ?
+(
+  currentCategory = noteMapCategory[noteMapCategoryOffset + currentMapRow];
+  currentCategory > 0 ? gfx_printf("%s", categoryNameBase + currentCategory);
+  strlen(noteLabelBase + currentMapRow) > 0 ?
+  (
+    currentCategory > 0 ? gfx_drawstr(" / ");
+    gfx_printf("%s", noteLabelBase + currentMapRow);
+  );
+)
+:
+  currentNote >= 0 ? gfx_drawstr("Uncategorized");
 
+gfx_setfont(2, "Helvetica", 13);
 outputX = cardX + max(112, cardW * 0.53);
 gfx_set(0.72, 0.76, 0.8, 1);
 gfx_line(outputX - 10, cardY + 8, outputX - 10, cardY + cardH - 8);

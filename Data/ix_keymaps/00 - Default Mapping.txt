@@ -1,12 +1,17 @@
 // Note and CC Mapping file
 
-// Note mappings: input_note = output_note
-
-// Format:
-// <in_note> = <out_note>   // optional comment
-
-// Example (uncomment line):
-// 36 = 60     // C3 => C5
+// Note mappings: input_note = output_note | optional name
+// Group related notes under a [Category] header. Categories and names are
+// shown in the mapping list and beside the current live input note.
+// Lines without a category or name remain supported.
+//
+// Example:
+// [Hi-hat]
+// 22 = 40 | hat a
+// 42 = 41 | hat b
+//
+// [Snare]
+// 40 = 39 | snare b
 
 
 // CC mappings: cc input_channel input_cc = output_channel output_cc
