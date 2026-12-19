@@ -23,6 +23,8 @@ desc: MIDI Map To Key v2 [IXix / koeHnik]
 slider2:/ix_keymaps:none:Mapping File // reads mapping file from REAPER/Data/ix_keymaps
 slider3:0<0,1,1{---,Reload Now}>Reload Mapping
 
+options:gmem=IXix_MIDI_KeyMap_Debug
+
 in_pin:none
 out_pin:none
 
@@ -37,7 +39,6 @@ function InitNoteHistory()
   historyIndex = 0;
   currentNote = -1;
   currentOutputNote = -1;
-  currentMapRow = -1;
   noteFlash = 0;
   i = 0;
   loop(historySize,
@@ -57,6 +58,95 @@ function FindNoteRow(note)
     i += 1;
   );
   found;
+);
+
+function LookupInputMetadata(note)
+(
+  inputLookupPresent = noteMapPresent[noteMapPresentOffset + note];
+  inputLookupCategorySlot = noteCategoryNameBase + note;
+  inputLookupLabelSlot = noteLabelByInputBase + note;
+  inputLookupPresent;
+);
+
+function DebugWriteGmemString(destination, source, maxLength)
+  local(i, stringLength)
+(
+  stringLength = min(strlen(source), maxLength);
+  i = 0;
+  loop(maxLength,
+    gmem[destination + i] = i < stringLength ? str_getchar(source, i, 'cu') : 0;
+    i += 1;
+  );
+  stringLength;
+);
+
+function DebugPublishSnapshot()
+  local(row, inputNote, categoryID, rowBase, inputBase)
+(
+  gmem[0] = 0;
+  row = 0;
+  loop(noteMapCount,
+    rowBase = debugGmemRowBase + row * debugGmemRowWidth;
+    inputNote = noteMapData[noteMapInOffset + row];
+    categoryID = noteMapCategory[noteMapCategoryOffset + row];
+    gmem[rowBase] = inputNote;
+    gmem[rowBase + 1] = noteMapData[noteMapOutOffset + row];
+    gmem[rowBase + 2] = categoryID;
+    gmem[rowBase + 3] = DebugWriteGmemString(
+      rowBase + 5, categoryNameBase + categoryID, debugGmemCategoryMax);
+    gmem[rowBase + 4] = DebugWriteGmemString(
+      rowBase + 69, noteLabelBase + row, debugGmemLabelMax);
+    row += 1;
+  );
+
+  inputNote = 0;
+  loop(128,
+    inputBase = debugGmemInputMetaBase + inputNote * debugGmemInputMetaWidth;
+    gmem[inputBase] = noteMapPresent[noteMapPresentOffset + inputNote];
+    gmem[inputBase + 1] = DebugWriteGmemString(
+      inputBase + 2, noteCategoryNameBase + inputNote, debugGmemCategoryMax);
+    gmem[inputBase + 66] = DebugWriteGmemString(
+      inputBase + 67, noteLabelByInputBase + inputNote, debugGmemLabelMax);
+    inputNote += 1;
+  );
+
+  debugGeneration = max(debugGeneration, gmem[2]) + 1;
+  gmem[1] = debugGmemVersion;
+  gmem[2] = debugGeneration;
+  gmem[3] = noteMapCount;
+  gmem[4] = categoryCount;
+  gmem[7] = debugGmemRowBase;
+  gmem[8] = debugGmemRowWidth;
+  gmem[9] = debugGmemCategoryMax;
+  gmem[10] = debugGmemLabelMax;
+  gmem[11] = debugGmemInputMetaBase;
+  gmem[12] = debugGmemInputMetaWidth;
+  gmem[13] = debugGmemEventBase;
+  gmem[14] = debugGmemEventCount;
+  gmem[15] = debugGmemEventWidth;
+  gmem[0] = debugGmemMagic;
+);
+
+function DebugRecordNoteLookup(note, outputNote, foundRow)
+  local(eventSlot, eventBase, categoryID)
+(
+  gmem[6] ?
+  (
+    debugEventSequence += 1;
+    eventSlot = (debugEventSequence - 1) % debugGmemEventCount;
+    eventBase = debugGmemEventBase + eventSlot * debugGmemEventWidth;
+    categoryID = foundRow >= 0 ?
+      noteMapCategory[noteMapCategoryOffset + foundRow]
+    :
+      -1;
+    gmem[eventBase + 1] = note;
+    gmem[eventBase + 2] = outputNote;
+    gmem[eventBase + 3] = foundRow;
+    gmem[eventBase + 4] = noteMapPresent[noteMapPresentOffset + note];
+    gmem[eventBase + 5] = categoryID;
+    gmem[eventBase] = debugEventSequence;
+    gmem[5] = debugEventSequence;
+  );
 );
 
 // Set default mapping
@@ -98,13 +188,31 @@ noteMapOutOffset = 400;
 noteMapCategoryOffset = 540;
 viewRowTypeOffset = 700;
 viewRowDataOffset = 1000;
+noteMapPresentOffset = 1300;
 noteNamesOffset = 0;
 noteNameStride = 1;
 noteNameRootsOffset = 128;
+noteCategoryNameBase = 256;
+noteLabelByInputBase = 384;
 categoryNameBase = 640;
 noteLabelBase = 800;
 categoryParseSlot = 930;
 noteParseSlot = 931;
+
+debugGmemMagic = $x4D4B4D50;
+debugGmemVersion = 1;
+debugGmemRowBase = 32;
+debugGmemRowWidth = 197;
+debugGmemCategoryMax = 64;
+debugGmemLabelMax = 128;
+debugGmemInputMetaBase = 26000;
+debugGmemInputMetaWidth = 195;
+debugGmemEventBase = 52000;
+debugGmemEventCount = 256;
+debugGmemEventWidth = 6;
+debugGeneration = gmem[2];
+debugEventSequence = gmem[5] | 0;
+gmem[0] = 0;
 
 // Variables for match() function
 in_ch = 0;
@@ -134,7 +242,13 @@ mapFile != slider2 | 0 || reload == 1 ?
   
   // Reset map to identity (all notes map to themselves)
   i = 0;
-  loop(128, map[i] = i; i += 1);
+  loop(128,
+    map[i] = i;
+    noteMapPresent[noteMapPresentOffset + i] = 0;
+    strcpy(noteCategoryNameBase + i, "");
+    strcpy(noteLabelByInputBase + i, "");
+    i += 1;
+  );
   
   // Reset CC mappings and globals
   ccMapInCount = 0;
@@ -156,14 +270,19 @@ mapFile != slider2 | 0 || reload == 1 ?
     // Read file line by line
     while(file_string(fileHandle, line))
     (
-      // Skip empty lines and comments
-      line[0] == 0 || line[0] == '/' ? continue;
-
       lineLength = strlen(line);
-      line[0] == '[' && str_getchar(line, lineLength - 1) == 93 ?
+      while(lineLength > 0 && (str_getchar(line, lineLength - 1) == 13 || str_getchar(line, lineLength - 1) == 10))
       (
-        strcpy_from(categoryParseSlot, line, 1);
-        str_setchar(categoryParseSlot, strlen(categoryParseSlot) - 1, 0);
+        str_setchar(line, lineLength - 1, 0);
+        lineLength -= 1;
+      );
+
+      // Skip empty lines and comments
+      lineLength == 0 || str_getchar(line, 0) == 47 ? continue;
+
+      str_getchar(line, 0) == 91 && str_getchar(line, lineLength - 1) == 93 ?
+      (
+        strcpy_substr(categoryParseSlot, line, 1, lineLength - 2);
         categoryNameLength = strlen(categoryParseSlot);
         activeCategory = 0;
         categoryNameLength > 0 ?
@@ -229,6 +348,15 @@ mapFile != slider2 | 0 || reload == 1 ?
             );
             noteMapData[noteMapOutOffset + row] = out_note;
             noteMapCategory[noteMapCategoryOffset + row] = activeCategory;
+            noteMapPresent[noteMapPresentOffset + in_note] = 1;
+            activeCategory > 0 ?
+              strcpy(noteCategoryNameBase + in_note, categoryNameBase + activeCategory)
+            :
+              strcpy(noteCategoryNameBase + in_note, "");
+            hasNoteLabel ?
+              strcpy(noteLabelByInputBase + in_note, noteParseSlot)
+            :
+              strcpy(noteLabelByInputBase + in_note, "");
             hasNoteLabel ? strcpy(noteLabelBase + row, noteParseSlot) : strcpy(noteLabelBase + row, "");
             map[in_note] = out_note;
           );
@@ -240,11 +368,15 @@ mapFile != slider2 | 0 || reload == 1 ?
   ) : mapFile = -1;
 
   viewRowCount = 0;
-  previousCategory = -1;
-  i = 0;
-  loop(noteMapCount,
-    categoryIndex = noteMapCategory[noteMapCategoryOffset + i];
-    categoryIndex != previousCategory ?
+  categoryIndex = 0;
+  loop(categoryCount + 1,
+    categoryMappingCount = 0;
+    i = 0;
+    loop(noteMapCount,
+      noteMapCategory[noteMapCategoryOffset + i] == categoryIndex ? categoryMappingCount += 1;
+      i += 1;
+    );
+    categoryMappingCount > 0 ?
     (
       categoryIndex > 0 ?
       (
@@ -252,15 +384,23 @@ mapFile != slider2 | 0 || reload == 1 ?
         viewRowData[viewRowDataOffset + viewRowCount] = categoryIndex;
         viewRowCount += 1;
       );
-      previousCategory = categoryIndex;
+      i = 0;
+      loop(noteMapCount,
+        noteMapCategory[noteMapCategoryOffset + i] == categoryIndex ?
+        (
+          viewRowType[viewRowTypeOffset + viewRowCount] = 0;
+          viewRowData[viewRowDataOffset + viewRowCount] = i;
+          viewRowCount += 1;
+        );
+        i += 1;
+      );
     );
-    viewRowType[viewRowTypeOffset + viewRowCount] = 0;
-    viewRowData[viewRowDataOffset + viewRowCount] = i;
-    viewRowCount += 1;
-    i += 1;
+    categoryIndex += 1;
   );
   
   numMappings = noteMapCount;
+
+  DebugPublishSnapshot();
 
   // reset note display when selecting another mapping file
   InitNoteHistory();
@@ -291,7 +431,8 @@ while
           // Add the input and mapped notes to the recent-note history.
           currentNote = note;
           currentOutputNote = map[note];
-          currentMapRow = FindNoteRow(note);
+          currentMapRow = gmem[6] ? FindNoteRow(note) : -1;
+          gmem[6] ? DebugRecordNoteLookup(note, currentOutputNote, currentMapRow);
           noteFlash = 1;
           history[historyOffset + historyIndex] = note;
           historyOut[historyOutOffset + historyIndex] = currentOutputNote;
@@ -439,7 +580,10 @@ gfx_y = 35;
 gfx_drawstr("Input note [MIDI]  ->  Output note [MIDI]");
 gfx_x = 12;
 gfx_y = 52;
-gfx_printf("%d mappings", noteMapCount);
+categoryCount > 0 ?
+  gfx_printf("%d mappings / %d categories", noteMapCount, categoryCount)
+:
+  gfx_printf("%d mappings", noteMapCount);
 gfx_set(0.65, 0.68, 0.72, 1);
 gfx_line(10, 65, min(gfx_w - 10, 286), 65);
 
@@ -452,12 +596,16 @@ loop(visibleRows,
     viewRowType[viewRowTypeOffset + viewIndex] ?
     (
       categoryIndex = viewRowData[viewRowDataOffset + viewIndex];
+      gfx_set(0.025, 0.03, 0.04, 1);
+      gfx_rect(8, rowY, 278, 4);
       gfx_set(0.11, 0.15, 0.2, 1);
-      gfx_rect(8, rowY, 278, rowHeight);
+      gfx_rect(8, rowY + 4, 278, rowHeight - 4);
+      gfx_setfont(2, "Helvetica", 12, "b");
       gfx_set(0.86, 0.9, 0.97, 1);
       gfx_x = 13;
-      gfx_y = rowY + 3;
+      gfx_y = rowY + 5;
       gfx_printf("%s", categoryNameBase + categoryIndex);
+      gfx_setfont(2, "Helvetica", 13);
     )
     :
     (
@@ -553,18 +701,22 @@ gfx_setfont(2, "Helvetica", 11);
 gfx_set(0.82, 0.86, 0.92, 1);
 gfx_x = cardX + 15;
 gfx_y = cardY + 82;
-currentMapRow >= 0 ?
+currentMetadataPresent = currentNote >= 0 ? LookupInputMetadata(currentNote) : 0;
+currentMetadataPresent ?
 (
-  currentCategory = noteMapCategory[noteMapCategoryOffset + currentMapRow];
-  currentCategory > 0 ? gfx_printf("%s", categoryNameBase + currentCategory);
-  strlen(noteLabelBase + currentMapRow) > 0 ?
+  currentCategoryLength = strlen(inputLookupCategorySlot);
+  currentCategoryLength > 0 ?
+    gfx_printf("%s", inputLookupCategorySlot)
+  :
+    gfx_drawstr("Uncategorized");
+  strlen(inputLookupLabelSlot) > 0 ?
   (
-    currentCategory > 0 ? gfx_drawstr(" / ");
-    gfx_printf("%s", noteLabelBase + currentMapRow);
+    gfx_drawstr(" / ");
+    gfx_printf("%s", inputLookupLabelSlot);
   );
 )
 :
-  currentNote >= 0 ? gfx_drawstr("Uncategorized");
+  currentNote >= 0 ? gfx_drawstr("Unmapped");
 
 gfx_setfont(2, "Helvetica", 13);
 outputX = cardX + max(112, cardW * 0.53);
@@ -602,6 +754,10 @@ ccActive ?
   historyBottom = min(historyBottom, ccY - 8);
 );
 visibleHistoryRows = max(1, ((historyBottom - historyTop) / historyRowHeight) | 0);
+historyArrowX = liveX + 92;
+historyOutputX = liveX + 116;
+historyCategoryX = liveX + 205;
+historyLabelX = liveX + 300;
 
 i = historySize - 1;
 liveRow = 0;
@@ -609,16 +765,40 @@ loop(historySize,
   idx = historyOffset + (historyIndex + i) % historySize;
   history[idx] > -1 && liveRow < visibleHistoryRows ?
   (
+    historyNote = history[idx];
+    historyMetadataPresent = LookupInputMetadata(historyNote);
     gfx_y = historyTop + liveRow * historyRowHeight;
     gfx_set(0.68, 0.82, 1, 1);
     gfx_x = liveX;
     gfx_printf("%s [%d]", noteNamesOffset + history[idx] * noteNameStride, history[idx]);
     gfx_set(0.72, 0.76, 0.8, 1);
-    gfx_drawstr("  ->  ");
+    gfx_x = historyArrowX;
+    gfx_drawstr("->");
     gfx_set(0.76, 0.88, 0.72, 1);
+    gfx_x = historyOutputX;
     gfx_printf("%s [%d]",
       noteNamesOffset + historyOut[historyOutOffset + (historyIndex + i) % historySize] * noteNameStride,
       historyOut[historyOutOffset + (historyIndex + i) % historySize]);
+    gfx_setfont(2, "Helvetica", 11);
+    gfx_set(0.82, 0.84, 0.88, 1);
+    gfx_x = historyCategoryX;
+    historyMetadataPresent ?
+    (
+      historyCategoryLength = strlen(inputLookupCategorySlot);
+      historyCategoryLength > 0 ?
+        gfx_printf("%s", inputLookupCategorySlot)
+      :
+        gfx_drawstr("Uncategorized");
+      historyLabelLength = strlen(inputLookupLabelSlot);
+      historyLabelLength > 0 ?
+      (
+        gfx_x = historyLabelX;
+        gfx_printf("%s", inputLookupLabelSlot);
+      );
+    )
+    :
+      gfx_drawstr("Unmapped");
+    gfx_setfont(2, "Helvetica", 13);
     liveRow += 1;
   );
   i -= 1;

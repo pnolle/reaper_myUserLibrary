@@ -1,0 +1,164 @@
+@startuml
+title MIDI_KeyMap - loading, mapping, history, and display
+autonumber
+
+actor "REAPER host" as Host
+participant "@init" as Init
+participant "InitNoteHistory()" as InitHistory
+participant "@slider loader" as Loader
+participant "FindNoteRow(note)" as FindRow
+participant "DebugPublishSnapshot()" as Publish
+participant "DebugRecordNoteLookup(...)" as RecordLookup
+database "Mapping data\nnumeric arrays" as Mapping
+database "Input-note metadata\nstring slots + present flags" as InputMeta
+participant "@block MIDI processor" as Block
+database "Live history ring\n32 input/output pairs" as History
+participant "@gfx renderer" as Gfx
+participant "LookupInputMetadata(note)" as LookupMeta
+participant "InitNoteNames()" as InitNames
+participant "DrawButton(...)" as Button
+database "gmem: IXix_MIDI_KeyMap_Debug" as Gmem
+participant "Debug Logger.lua\n(ReaScript)" as Logger
+database "MIDI_KeyMap_debug.log" as LogFile
+
+== Initialization ==
+Host -> Init: Load JSFX / initialize effect
+Init -> Init: Set MIDI status constants and memory offsets
+Init -> Init: Initialize identity note map
+Init -> InitHistory: Clear current note and 32 history entries
+InitHistory -> History: input[n] = -1; output[n] = -1
+
+== Load or reload mapping file ==
+Host -> Loader: Slider selection changes or Reload Now
+Loader -> Mapping: Reset map to identity; clear counts and view rows
+Loader -> InputMeta: For notes 0..127:\npresent=0; category=""; label=""
+Loader -> Loader: file_open(slider2)
+loop Each file_string(handle, line)
+  Loader -> Loader: Strip trailing CR/LF; skip blank and // comment lines
+  alt Line is [Category]
+    Loader -> Loader: Extract category text; find or add category ID
+    Loader -> Loader: Set activeCategory
+  else Line is a CC mapping
+    Loader -> Mapping: Append input/output channel and CC pair\n(limit 16)
+  else Line is a note mapping
+    Loader -> FindRow: FindNoteRow(input note)
+    FindRow -> Mapping: Scan noteMapData[inputOffset + row]
+    Mapping --> FindRow: Existing row or -1
+    alt Existing input note
+      Loader -> Mapping: Update output/category in existing row\n(last mapping wins)
+    else New input note
+      Loader -> Mapping: Append input note; increment noteMapCount
+    end
+    Loader -> Mapping: Store output note and category ID
+    Loader -> Mapping: map[input] = output
+    Loader -> InputMeta: present[input] = 1
+    Loader -> InputMeta: categoryByInput[input] = active category text
+    Loader -> InputMeta: labelByInput[input] = parsed optional label
+    Loader -> Mapping: Store optional label by mapping row\n(for configured-list rendering)
+  end
+end
+Loader -> Mapping: Build view rows grouped by category ID\n(header row + mapping-row references)
+Loader -> Publish: Publish parsed table after load
+Publish -> Gmem: Mapping rows + direct per-input metadata\n(category/name bytes and IDs)
+Loader -> InitHistory: Clear current note and history after reload
+InitHistory -> History: Reset 32 input/output pairs
+
+note over Mapping
+Numeric arrays / offsets:
+map[0..127] = output note
+noteMapData: inputs at +260, outputs at +400,
+category IDs at +540
+view row types at +700; row references at +1000
+CC input pairs at +150; output pairs at +170
+end note
+
+note over InputMeta
+Direct input-note lookup (no row search in live display):
+present flags at numeric offset +1300
+category strings: slots 256..383
+label strings: slots 384..511
+Configured mapping-row labels: slots 800..927
+Category names: slots 641..768
+end note
+
+note over Gmem
+Header slots 0..15: magic, version, generation,
+row/category counts, event sequence, logger enabled flag,
+and table offsets/widths.
+Rows start at 32 (197 slots each); direct input metadata
+starts at 26000 (195 slots each); note lookup events start
+at 52000 (256 records x 6 slots).
+end note
+
+== MIDI processing ==
+Host -> Block: Process each @block
+loop Each received MIDI message
+  Block -> Block: midirecv; inspect status and channel
+  alt Note On or Note Off
+    Block -> Mapping: Read map[input note]
+    Mapping --> Block: Output note
+    opt Note On
+      Block -> History: Write input note and output note\nat historyIndex; advance modulo 32
+      opt Logger enabled (gmem[6] == 1)
+        Block -> FindRow: FindNoteRow(note)
+        FindRow -> Mapping: Scan noteMapData for input note
+        Mapping --> FindRow: Row index or -1
+        Block -> RecordLookup: Record note/output/row/present/category ID
+        RecordLookup -> Gmem: Append to 256-entry event ring
+      end
+    end
+    Block -> Host: midisend with mapped note
+  else CC
+    Block -> Mapping: Scan configured CC input pairs
+    alt Match found
+      Mapping --> Block: Output channel and CC
+      Block -> Host: midisend remapped CC
+    else No match
+      Block -> Host: midisend original CC
+    end
+  else Other MIDI
+    Block -> Host: midisend original message
+  end
+end
+
+== UI render ==
+Host -> Gfx: Run @gfx
+opt First gfx frame
+  Gfx -> InitNames: Initialize 128 pitch-name strings
+  InitNames --> Gfx: noteNames[0..127]
+end
+Gfx -> Mapping: Read view rows and grouped category IDs
+Mapping --> Gfx: Category headers and mapping-row references
+Gfx -> Mapping: Read each row's input/output/name
+Mapping --> Gfx: Configured mapping lines
+Gfx -> Button: Draw Prev and Next controls
+Button --> Gfx: Rendered paging controls
+
+opt A note has been received
+  Gfx -> LookupMeta: LookupInputMetadata(currentNote)
+  LookupMeta -> InputMeta: Read present/category/label by input note
+  InputMeta --> Gfx: present, categoryByInput[note], labelByInput[note]
+  Gfx -> Mapping: Read map[currentNote] for displayed mapped output
+  Mapping --> Gfx: Output note
+end
+loop Each visible history slot, newest first
+  Gfx -> History: Read input and output note
+  History --> Gfx: Stored input/output pair
+  Gfx -> LookupMeta: LookupInputMetadata(stored input note)
+  LookupMeta -> InputMeta: Read present/category/label by input note
+  InputMeta --> Gfx: present, categoryByInput[note], labelByInput[note]
+end
+
+loop While Debug Logger.lua is running
+  Logger -> Gmem: Poll snapshot generation and note event sequence
+  Gmem --> Logger: Mapping rows, direct input metadata, lookup events
+  Logger -> LogFile: Append table rows and lookup results as text
+end
+
+note over Loader,Host
+JSFX file_open() opens files for reading outside @serialize.
+file_var() writes only in the host's @serialize stream; it cannot
+create a separate text log beside the mapping file. The companion
+ReaScript reads diagnostic values from gmem and writes the plain-text log.
+end note
+@enduml
