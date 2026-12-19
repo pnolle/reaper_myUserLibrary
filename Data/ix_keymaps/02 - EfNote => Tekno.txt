@@ -5,18 +5,22 @@
 [Uncategorized]
 26 = 42     // D2 -> F#3
 28 = 51     // E2 -> D#4
-37 = 46     // C#3 -> A#3
 
 [Hi-hat]
 22 = 40 | hat a          // A#1 -> E3
 42 = 41 | hat b          // F#3 -> F3
 44 = 41 | hi-hat pedal   // G#3 -> F3
 
+[bass drum]
+36 = 36 | bass drum
+
 [Clap]
 39 = 45 | clap           // D#3 -> A3
 
 [Snare]
+38 = 38 | snare a
 40 = 39 | snare b        // E3 -> D#3
+37 = 46 | snare rim      // C#3 -> A#3
 
 [Toms]
 43 = 37 | floor tom 2    // G3 -> C#3
