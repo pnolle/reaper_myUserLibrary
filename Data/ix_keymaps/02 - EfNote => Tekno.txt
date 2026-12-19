@@ -11,11 +11,13 @@
 42 = 41 | hat b          // F#3 -> F3
 44 = 41 | hi-hat pedal   // G#3 -> F3
 
-[bass drum]
+[Bass drum]
 36 = 36 | bass drum
 
-[Clap]
+[Percussion]
 39 = 45 | clap           // D#3 -> A3
+47 = 48 | conga h        // B3 -> C4
+58 = 47 | conga l          // A#4 -> B3
 
 [Snare]
 38 = 38 | snare a
@@ -26,10 +28,6 @@
 43 = 37 | floor tom 2    // G3 -> C#3
 45 = 43 | tom l          // A3 -> G3
 48 = 44 | tom h          // C4 -> G#3
-
-[Conga]
-47 = 48 | conga h        // B3 -> C4
-58 = 47 | conga l          // A#4 -> B3
 
 [Cymbals]
 49 = 53 | crash          // C#4 -> F4
