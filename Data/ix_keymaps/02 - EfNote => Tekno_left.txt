@@ -3,8 +3,7 @@
 // Note mappings: input_note = output_note | optional name
 
 [Uncategorized]
-26 = 42     // D2 -> F#3
-28 = 51     // E2 -> D#4
+26 = 42     // D2 -> F#3    // E2 -> F#3
 
 [Hi-hat]
 22 = 40 | hat a          // A#1 -> E3
@@ -12,12 +11,11 @@
 44 = 41 | hi-hat pedal   // G#3 -> F3
 
 [Bass drum]
-36 = 36 | bass drum
+36 = 36 | bass drum      // C3 -> C3
 
 [Percussion]
-39 = 45 | clap           // D#3 -> A3
 47 = 48 | conga h        // B3 -> C4
-58 = 47 | conga l          // A#4 -> B3
+58 = 47 | conga l        // A#4 -> B3
 
 [Snare]
 38 = 38 | snare a
@@ -30,11 +28,17 @@
 48 = 44 | tom h          // C4 -> G#3
 
 [Cymbals]
-49 = 53 | crash          // C#4 -> F4
 51 = 49 | ride           // D#4 -> C#4
-55 = 53 | crash          // G4 -> F4
+55 = 53 | left crash          // G4 -> F4
+39 = 45 | splash           // D#3 -> A3
 
-[Unused]
+[Muted]
 46 = 99 | empty          // A#3 -> D#8
+53 = 99 | ride bell      // E4 -> D#8
+49 = 99 | left crash bell     // C#4 -> D#8
+52 = 99 | right crash       // D#4 -> D#8
+57 = 99 | right crash bell       // A4 -> D#8
+28 = 99 | china             // E2 -> D#8
+41 = 99 | splash top        // F3 -> D#8
 
 // CC mappings: cc input_channel input_cc = output_channel output_cc

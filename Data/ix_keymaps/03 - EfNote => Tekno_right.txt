@@ -1,0 +1,46 @@
+// Note and CC Mapping file
+
+// Note mappings: input_note = output_note | optional name
+
+[Uncategorized]
+26 = 99     // D2 -> F#3    // E2 -> F#3
+
+[Hi-hat]
+22 = 99 | hat a          // A#1 -> E3
+42 = 99 | hat b          // F#3 -> F3
+44 = 99 | hi-hat pedal   // G#3 -> F3
+
+[Bass drum]
+36 = 99 | bass drum      // C3 -> C3
+
+[Percussion]
+47 = 99 | f.tom1 rim        // B3 -> C4
+58 = 99 | f.tom2 rim        // A#4 -> B3
+
+[Snare]
+38 = 99 | snare a
+40 = 99 | snare b        // E3 -> D#3
+37 = 99 | snare rim      // C#3 -> A#3
+
+[Toms]
+43 = 99 | f.tom2    // G3 -> C#3
+45 = 99 | f.tom1          // A3 -> G3
+48 = 99 | h.tom          // C4 -> G#3
+
+[Cymbals]
+53 = 46 | ride bell      // E4 -> D#8
+28 = 49 | china             // E2 -> C#4
+52 = 53 | right crash       // D#4 -> F4
+
+39 = 99 | splash           // D#3 -> A3
+
+[Muted]
+46 = 99 | empty          // A#3 -> D#8
+49 = 99 | left crash bell     // C#4 -> D#8
+57 = 99 | right crash bell       // A4 -> D#8
+41 = 99 | splash top        // F3 -> D#8
+51 = 99 | ride           // D#4 -> D#8
+55 = 99 | left crash          // G4 -> D#8
+50 = 99 | h.tom rim
+
+// CC mappings: cc input_channel input_cc = output_channel output_cc
