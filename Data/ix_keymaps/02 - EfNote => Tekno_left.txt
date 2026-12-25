@@ -18,7 +18,7 @@
 58 = 47 | conga l        // A#4 -> B3
 
 [Snare]
-38 = 38 | snare a
+38 = 38 | snare a        // D3 => D3
 40 = 39 | snare b        // E3 -> D#3
 37 = 46 | snare rim      // C#3 -> A#3
 
